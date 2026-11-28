@@ -63,6 +63,9 @@ function validate(input) {
   for (const t of input.trips) {
     if (!required(t?.id, 80) || trips.has(t.id) || !required(t.title, 60) || !currencies.includes(t.currency) ||
         (t.start !== '' && !date(t.start)) || (t.end !== '' && !date(t.end)) || (t.start && t.end && t.start > t.end)) throw Error();
+    if (t.companions !== undefined && (!Array.isArray(t.companions) ||
+        t.companions.some(name => !required(name, 40) || name !== name.trim()) ||
+        new Set(t.companions).size !== t.companions.length)) throw Error();
     trips.add(t.id);
   }
   const ids = new Set();
@@ -192,13 +195,16 @@ function renderSettlement(rows) {
 }
 const advanceMode = field(expenseForm, 'advanceMode');
 const advanceRows = byId('advance-rows');
+let advanceNames = [];
+function tripCompanions(trip) {
+  if (!trip) return [];
+  return trip.companions ?? settlement(data.expenses.filter(expense => expense.tripId === trip.id)).map(([name]) => name);
+}
 function addPerson(person = {}) {
   const row = el('div', undefined, 'advance-row');
-  const name = el('input');
-  name.maxLength = 40;
+  const name = el('select');
   name.required = true;
-  name.value = person.name ?? '';
-  name.setAttribute('list', 'known-people');
+  options(name, [['', '請選擇'], ...advanceNames.map(value => [value, value])], person.name ?? '');
   const amount = el('input');
   Object.assign(amount, {type:'number', inputMode:'decimal', min:'.01', max:'999999999', step:'.01', required:true});
   amount.value = person.amount ?? '';
@@ -225,7 +231,8 @@ function updateAdvance(reset = false) {
   if (enabled && !advanceRows.children.length) addPerson();
   const multiple = selected === 'receivable';
   for (const row of advanceRows.children) row.lastElementChild.hidden = !multiple || advanceRows.children.length === 1;
-  byId('add-person').hidden = !multiple || advanceRows.children.length >= 30;
+  byId('no-companions').hidden = !enabled || advanceNames.length > 0;
+  byId('add-person').hidden = !multiple || advanceRows.children.length >= Math.min(30, advanceNames.length);
   byId('advance-hint').textContent = multiple
     ? '上方金額填整筆付款。下方填各人應還你的金額，幣別與原單相同。'
     : '上方金額填同行者付的整筆款項。下方填你應還對方的金額，幣別與原單相同。';
@@ -234,7 +241,8 @@ function updateAdvance(reset = false) {
 function readAdvance() {
   if (mode !== 'travel' || !advanceMode.value) return undefined;
   const people = Array.from(advanceRows.children, row => {
-    const [name, amount] = row.querySelectorAll('input');
+    const name = row.querySelector('select');
+    const amount = row.querySelector('input');
     return {name: name.value.trim(), amount: Number(amount.value)};
   });
   return {mode: advanceMode.value, people};
@@ -266,10 +274,9 @@ function openExpense(expense) {
   byId('delete-expense').hidden = !expense;
   advanceMode.value = expense?.advance?.mode ?? '';
   advanceRows.replaceChildren();
-  for (const person of expense?.advance?.people ?? []) addPerson(person);
-  const known = byId('known-people');
-  const names = settlement(data.expenses.filter(e => e.tripId === tripId)).map(([name]) => name);
-  known.replaceChildren(...names.map(name => new Option(name, name)));
+  const recorded = expense?.advance?.people ?? [];
+  advanceNames = [...new Set([...tripCompanions(activeTrip()), ...recorded.map(person => person.name)])];
+  for (const person of recorded) addPerson(person);
   updateAdvance();
   byId('expense-dialog').showModal();
 }
@@ -288,7 +295,7 @@ advanceMode.onchange = () => updateAdvance(true);
 byId('add-person').onclick = () => {
   addPerson();
   updateAdvance();
-  advanceRows.lastElementChild.querySelector('input').focus();
+  advanceRows.lastElementChild.querySelector('select').focus();
 };
 field(expenseForm, 'currency').onchange = () => {
   const currency = field(expenseForm, 'currency').value;
@@ -328,6 +335,7 @@ function openTrip(trip) {
   tripForm.reset();
   for (const name of ['title', 'start', 'end']) field(tripForm, name).value = trip?.[name] ?? '';
   field(tripForm, 'currency').value = trip?.currency ?? 'JPY';
+  field(tripForm, 'companions').value = tripCompanions(trip).join('\n');
   byId('trip-title').textContent = trip ? '編輯旅程' : '新增旅程';
   byId('delete-trip').hidden = !trip;
   byId('trip-dialog').showModal();
@@ -338,7 +346,9 @@ tripForm.onsubmit = event => {
   const title = form.title.trim();
   if (!title) return alert('請輸入旅程名稱。');
   if (form.start && form.end && form.start > form.end) return alert('回程日須在出發日當天或之後。');
-  const row = {...form, title, id: editingTrip?.id ?? crypto.randomUUID()};
+  const companions = [...new Set(form.companions.split(/\r?\n/).map(name => name.trim()).filter(Boolean))];
+  if (companions.some(name => name.length > 40)) return alert('同行者姓名每人最多 40 字。');
+  const row = {...form, title, companions, id: editingTrip?.id ?? crypto.randomUUID()};
   if (saveForm(tripForm, 'trips', row, editingTrip, '旅程已儲存。')) {
     tripId = row.id;
     byId('category-filter').value = '';

@@ -37,8 +37,8 @@
 <label>付款情況<select name="advanceMode"><option value="">沒有代墊</option><option value="receivable">我先付，同行者要還我</option><option value="payable">同行者先付，我要還對方</option></select></label>
 <div id="advance-details" hidden>
 <p id="advance-hint"></p>
-<datalist id="known-people"></datalist><div id="advance-rows"></div>
-<button id="add-person" type="button" class="quiet">＋ 新增同行者</button>
+<p id="no-companions" hidden>請先在「編輯旅程」加入同行者，再記錄代墊。</p><div id="advance-rows"></div>
+<button id="add-person" type="button" class="quiet">＋ 加一位分攤者</button>
 <output id="personal-estimate"></output>
 </div>
 </fieldset>
@@ -50,6 +50,7 @@
 <label>旅程名稱<input name="title" maxlength="60" placeholder="例如：東京與濱松" required></label>
 <div class="fields"><label>出發日（選填）<input type="date" name="start"></label><label>回程日（選填）<input type="date" name="end"></label></div>
 <label>預設幣別<select name="currency"></select></label>
+<label>同行者（選填，每行一人）<textarea name="companions" rows="3" placeholder="小林&#10;小陳"></textarea></label>
 <div class="actions"><button type="button" id="delete-trip" class="danger" hidden>刪除旅程</button><button type="submit" class="primary">儲存旅程</button></div>
 </form></dialog>
 <dialog id="tools-dialog"><div class="top"><h2>備份與安裝</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
