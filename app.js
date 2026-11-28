@@ -72,6 +72,18 @@ function validate(input) {
   const date = value => typeof value === 'string' && datePattern.test(value);
   const number = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
   if (input?.version !== 1 || !Array.isArray(input.trips) || !Array.isArray(input.expenses)) throw Error();
+  if (input.walletOpenings !== undefined) {
+    if (!Array.isArray(input.walletOpenings)) throw Error();
+    const keys = new Set();
+    for (const opening of input.walletOpenings) {
+      if (!required(opening?.wallet, 40) || opening.wallet !== opening.wallet.trim() ||
+          !currencies.includes(opening.currency) || !date(opening.date) ||
+          !number(opening.amount, 0, 999999999)) throw Error();
+      const key = walletKey(opening);
+      if (keys.has(key)) throw Error();
+      keys.add(key);
+    }
+  }
   const trips = new Set();
   for (const t of input.trips) {
     if (!required(t?.id, 80) || trips.has(t.id) || !required(t.title, 60) || !currencies.includes(t.currency) ||
@@ -353,7 +365,7 @@ function openExpense(expense, date = today()) {
   editingExpense = expense;
   expenseForm.reset();
   kindField.value = expense?.kind ?? 'expense';
-  savedWallets = [...new Set(data.expenses.map(row => row.wallet).filter(Boolean))];
+  savedWallets = [...new Set([...data.expenses, ...(data.walletOpenings ?? [])].map(row => row.wallet).filter(Boolean))];
   const selectedWallet = expense?.wallet ?? savedWallets[0] ?? '';
   const walletIndex = savedWallets.indexOf(selectedWallet);
   options(walletChoice, [...savedWallets.map((name, index) => [String(index), name]), ['new', '＋ 新增交通卡']], walletIndex < 0 ? 'new' : String(walletIndex));
@@ -567,28 +579,88 @@ function ledgerRows() {
     ? row.tripId === '' && (!month || row.date.startsWith(month))
     : !!tripId && row.tripId === tripId);
 }
-function walletBalances(rows) {
-  const cards = new Map();
+function walletKey(row) {
+  return JSON.stringify([row.wallet, row.currency]);
+}
+function walletBalances(rows, openings = []) {
+  const cards = new Map(openings.map(opening => [
+    walletKey(opening), {opening, initial: Math.round(opening.amount * 100), topups: 0, debits: 0}
+  ]));
   for (const row of rows) {
     if (!row.wallet || (!isTopup(row) && (row.payment !== 'wallet' || row.advance?.mode === 'payable'))) continue;
-    const key = JSON.stringify([row.wallet, row.currency]);
-    const amount = Math.round(row.amount * 100) * (isTopup(row) ? 1 : -1);
-    cards.set(key, (cards.get(key) ?? 0) + amount);
+    const key = walletKey(row);
+    const card = cards.get(key) ?? {initial: 0, topups: 0, debits: 0};
+    if (card.opening && row.date < card.opening.date) continue;
+    card[isTopup(row) ? 'topups' : 'debits'] += Math.round(row.amount * 100);
+    cards.set(key, card);
   }
   return cards;
 }
 function renderWallets() {
   const wallets = byId('wallets');
   wallets.replaceChildren();
-  for (const [key, balance] of walletBalances(data.expenses)) {
+  for (const [key, card] of walletBalances(data.expenses, data.walletOpenings)) {
     const [name, currency] = JSON.parse(key);
-    const row = el('div', undefined, 'settlement-row');
-    row.append(el('strong', name), el('strong', currency + ' ' + twd.format(balance / 100)));
-    if (balance < 0) row.append(el('small', '帳面為負，請確認期初餘額或儲值是否已登錄。'));
+    const amount = cents => currency + ' ' + twd.format(cents / 100);
+    const balance = card.initial + card.topups - card.debits;
+    const row = el('div', undefined, 'wallet-summary');
+    const top = el('div', undefined, 'top');
+    const edit = el('button', '編輯期初', 'quiet');
+    edit.onclick = () => openOpening(name, currency, card.opening);
+    top.append(el('strong', name + ' · ' + currency), edit);
+    const values = el('dl');
+    for (const [label, value] of [
+      ['期初餘額', card.opening ? amount(card.initial) : amount(0) + '（未設定）'],
+      ['儲值合計', amount(card.topups)], ['扣款合計', amount(card.debits)], ['帳面餘額', amount(balance)]
+    ]) {
+      const detail = el('div');
+      detail.append(el('dt', label), el('dd', value));
+      values.append(detail);
+    }
+    row.append(top, el('small', card.opening ? '起算日 ' + card.opening.date : '統計所有已登錄交易'), values);
+    if (balance < 0) row.append(el('small', '帳面為負，請確認期初或儲值是否已登錄。'));
     wallets.append(row);
   }
-  byId('wallet-card').hidden = !wallets.children.length;
+  if (!wallets.children.length) wallets.append(el('p', '尚無交通卡紀錄。', 'empty'));
 }
+const openingForm = byId('opening-form');
+let openingKey = '';
+function openOpening(name = '', currency = 'TWD', opening) {
+  openingForm.reset();
+  openingKey = name ? walletKey({wallet:name, currency}) : '';
+  const wallet = field(openingForm, 'wallet');
+  wallet.value = name;
+  wallet.readOnly = !!name;
+  const currencyField = field(openingForm, 'currency');
+  currencyField.value = currency;
+  currencyField.disabled = !!name;
+  const names = [...new Set([...data.expenses, ...(data.walletOpenings ?? [])].map(row => row.wallet).filter(Boolean))];
+  byId('opening-wallets').replaceChildren(...names.map(value => new Option(value, value)));
+  field(openingForm, 'date').value = opening?.date ?? today();
+  field(openingForm, 'amount').value = opening?.amount ?? '';
+  byId('remove-opening').hidden = !opening;
+  byId('opening-dialog').showModal();
+}
+byId('add-opening').onclick = () => openOpening();
+options(field(openingForm, 'currency'), currencies.map(value => [value, value]));
+openingForm.onsubmit = event => {
+  event.preventDefault();
+  const form = Object.fromEntries(new FormData(openingForm));
+  const opening = {wallet:form.wallet.trim(), currency:field(openingForm, 'currency').value, date:form.date, amount:Number(form.amount)};
+  if (!opening.wallet) return alert('請輸入交通卡名稱。');
+  const key = walletKey(opening);
+  const previous = data.walletOpenings ?? [];
+  if (!openingKey && previous.some(value => walletKey(value) === key)) return alert('這張卡已設定期初餘額，請從卡片旁的「編輯期初」修改。');
+  if (!commit({...data, walletOpenings:[opening, ...previous.filter(value => walletKey(value) !== key)]}, '期初餘額已儲存。')) return;
+  byId('opening-dialog').close();
+  renderWallets();
+};
+byId('remove-opening').onclick = () => {
+  if (!confirm('取消期初設定後，餘額將從零開始計入所有已登錄交易。確定取消？')) return;
+  if (!commit({...data, walletOpenings:(data.walletOpenings ?? []).filter(value => walletKey(value) !== openingKey)}, '期初設定已取消。')) return;
+  byId('opening-dialog').close();
+  renderWallets();
+};
 function csvCell(value) {
   let text = String(value ?? '');
   if (typeof value === 'string' && (/^\s*[=+@-]/.test(text) || /^[\t\r\n]/.test(text))) text = "'" + text;

@@ -74,3 +74,8 @@ textarea{font:inherit;font-size:16px;width:100%;min-width:0;padding:.45rem;borde
 .item-shortcuts{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.45rem}
 .item-shortcuts button{max-width:100%;overflow-wrap:anywhere;min-height:36px;padding:.28rem .6rem;font-size:.875rem}
 .item-shortcuts button[aria-pressed=true]{background:#e4f2de;border-color:#62946c;color:#174936}
+.wallet-summary{border-top:1px solid var(--line);padding:.65rem 0;overflow-wrap:anywhere}
+.wallet-summary dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;margin:.5rem 0 0}
+.wallet-summary dt,.wallet-summary small{color:#52675e;font-size:.875rem}
+.wallet-summary dd{margin:0;font-weight:700}
+@media(max-width:520px){.wallet-summary dl{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -29,7 +29,7 @@
 </section>
 <p id="status" role="status"></p>
 <section id="settlement-card" class="card settlement" hidden><h2>旅程代墊結算</h2><div id="settlement"></div></section>
-<section class="card settlement" id="wallet-card" hidden><h2>交通卡帳面餘額</h2><p class="empty">依所有帳本中已登錄的儲值與消費計算，同張卡請沿用相同名稱。</p><div id="wallets"></div></section>
+<section class="card settlement" id="wallet-card"><div class="top"><h2>交通卡對帳</h2><button id="add-opening" type="button">設定期初餘額</button></div><p class="empty">依卡名與幣別跨帳本計算。期初餘額請填起算日當天交易前的卡內金額。</p><div id="wallets"></div></section>
 <div class="panels"><section class="card"><h2>花費分類圖表</h2><div id="categories"></div></section><section class="card"><div class="top"><h2>交易明細</h2><select id="category-filter" aria-label="篩選支出分類"></select></div><div id="entries"></div></section></div>
 </main>
 <dialog id="expense-dialog"><form id="expense-form">
@@ -63,6 +63,14 @@
 <div class="fields"><label>旅遊地區<select name="region"><option value="domestic">國內</option><option value="international">國外</option></select></label><label>預設幣別<select name="currency"></select></label></div>
 <label>同行者（選填，每行一人）<textarea name="companions" rows="3" placeholder="小林&#10;小陳"></textarea></label>
 <div class="actions"><button type="button" id="delete-trip" class="danger" hidden>刪除旅程</button><button type="submit" class="primary">儲存旅程</button></div>
+</form></dialog>
+<dialog id="opening-dialog"><form id="opening-form">
+<div class="top"><h2>設定交通卡期初餘額</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
+<label>交通卡名稱<input name="wallet" maxlength="40" list="opening-wallets" required placeholder="例如：我的 Suica"></label><datalist id="opening-wallets"></datalist>
+<div class="fields"><label>幣別<select name="currency"></select></label><label>起算日<input type="date" name="date" required></label></div>
+<label>期初餘額（原幣）<input name="amount" type="number" min="0" max="999999999" step="0.01" inputmode="decimal" required></label>
+<p class="empty">起算日起的儲值與扣款會計入卡片餘額。較早的交易仍留在原帳本。</p>
+<div class="actions"><button id="remove-opening" type="button" class="quiet" hidden>取消期初設定</button><button type="submit" class="primary">儲存</button></div>
 </form></dialog>
 <dialog id="tools-dialog"><div class="top"><h2>備份與安裝</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
 <p>資料儲存在這部裝置的瀏覽器。換裝置前請先匯出備份。</p>
