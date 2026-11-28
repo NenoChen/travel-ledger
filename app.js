@@ -1,6 +1,9 @@
 const byId = id => document.getElementById(id);
 const categories = ['餐飲', '交通', '機票', '住宿', '購物', '門票與活動', '通訊', '保險', '生活', '其他'];
 const currencies = ['TWD', 'JPY', 'USD', 'EUR', 'KRW', 'CNY', 'HKD', 'SGD', 'THB', 'GBP', 'AUD', 'CAD', 'VND', 'MYR', 'CHF', 'PHP'];
+const payments = new Map([['', '未分類'], ['cash', '現金'], ['credit', '信用卡'], ['wallet', '交通卡'], ['other', '其他']]);
+const isTopup = row => row.kind === 'topup';
+const tripRegion = trip => trip.region ?? (trip.currency === 'TWD' ? 'domestic' : 'international');
 const storageKey = 'travel-ledger:v1:' + location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/');
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const today = () => new Date().toLocaleDateString('sv-SE');
@@ -9,6 +12,7 @@ const money = cents => 'NT$' + twd.format(cents / 100);
 const cents = expense => Math.round(expense.amount * expense.rate * 100);
 const advanceCents = (expense, amount) => cents({amount, rate: expense.rate});
 function personalCents(expense) {
+  if (isTopup(expense)) return 0;
   if (!expense.advance) return cents(expense);
   const advances = expense.advance.people.reduce((total, person) => total + advanceCents(expense, person.amount), 0);
   return expense.advance.mode === 'payable' ? advances : cents(expense) - advances;
@@ -36,6 +40,7 @@ try {
   storageError = true;
 }
 let mode = 'daily';
+let calendarMonth = today().slice(0, 7);
 let tripId = data.trips[0]?.id ?? '';
 let editingExpense;
 let editingTrip;
@@ -66,6 +71,7 @@ function validate(input) {
     if (t.companions !== undefined && (!Array.isArray(t.companions) ||
         t.companions.some(name => !required(name, 40) || name !== name.trim()) ||
         new Set(t.companions).size !== t.companions.length)) throw Error();
+    if (t.region !== undefined && !['domestic', 'international'].includes(t.region)) throw Error();
     trips.add(t.id);
   }
   const ids = new Set();
@@ -74,6 +80,10 @@ function validate(input) {
         (e.tripId !== '' && !trips.has(e.tripId)) || !categories.includes(e.category) || !currencies.includes(e.currency) ||
         !string(e.note, 200) || !number(e.amount, .01, 999999999) || !number(e.rate, .000001, 100000) ||
         (e.currency === 'TWD' && e.rate !== 1) || cents(e) < 1 || !Number.isSafeInteger(cents(e))) throw Error();
+    if (e.kind !== undefined && !['expense', 'topup'].includes(e.kind)) throw Error();
+    if (e.payment !== undefined && !payments.has(e.payment)) throw Error();
+    if ((isTopup(e) || e.payment === 'wallet') && (!required(e.wallet, 40) || e.wallet !== e.wallet.trim())) throw Error();
+    if (isTopup(e) && (!['cash', 'credit', 'other'].includes(e.payment) || e.advance)) throw Error();
     if (e.advance !== undefined && !validAdvance(e)) throw Error();
     ids.add(e.id);
   }
@@ -123,28 +133,31 @@ function render() {
   const trip = activeTrip();
   byId('daily').setAttribute('aria-pressed', daily);
   byId('travel').setAttribute('aria-pressed', !daily);
-  byId('month-label').hidden = !daily;
+  renderCalendar();
   byId('trip-label').hidden = daily || !trip;
   byId('edit-trip').hidden = daily || !trip;
   byId('new-trip').hidden = daily;
   byId('new-expense').disabled = !daily && !trip;
   byId('eyebrow').textContent = daily ? '日常支出' : trip && (trip.start || trip.end) ? [trip.start, trip.end].filter(Boolean).join(' ～ ') : '旅行支出';
+  if (!daily && trip) byId('eyebrow').textContent = (tripRegion(trip) === 'domestic' ? '國內旅遊' : '國外旅遊') + ((trip.start || trip.end) ? ' · ' + [trip.start, trip.end].filter(Boolean).join(' ～ ') : '');
   byId('heading').textContent = daily ? '日常帳本' : trip?.title ?? '旅行帳本';
   byId('total-label').textContent = daily ? '所選月份總支出' : '我的旅程總支出';
   options(byId('trips'), data.trips.map(t => [t.id, t.title]), tripId);
-  const rows = data.expenses.filter(e => daily
-    ? e.tripId === '' && (!byId('month').value || e.date.startsWith(byId('month').value))
-    : !!trip && e.tripId === trip.id);
+  const rows = ledgerRows();
+  const spending = rows.filter(row => !isTopup(row));
+  renderWallets();
+  const topups = rows.length - spending.length;
+  byId('export-csv').disabled = !rows.length;
   const total = sum(rows);
   renderSettlement(daily || !trip ? null : rows);
   byId('total').textContent = money(total);
-  byId('count').textContent = rows.length + ' 筆支出';
-  const groups = categories.map(category => [category, sum(rows.filter(e => e.category === category))])
+  byId('count').textContent = spending.length + ' 筆支出' + (topups ? ' · ' + topups + ' 筆儲值' : '');
+  const groups = categories.map(category => [category, sum(spending.filter(e => e.category === category))])
     .filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
   byId('categories').replaceChildren(...groups.map(([category, value]) => {
     const group = el('div', undefined, 'category');
     const line = el('div', undefined, 'top');
-    line.append(el('span', category), el('strong', money(value)));
+    line.append(el('span', category), el('strong', money(value) + ' · ' + (value / total * 100).toFixed(1) + '%'));
     const bar = el('div', undefined, 'bar');
     const fill = el('span');
     fill.style.width = (value / total * 100) + '%';
@@ -155,12 +168,22 @@ function render() {
   }));
   if (!groups.length) byId('categories').append(el('p', '有支出後會顯示分類小計。', 'empty'));
   const filter = byId('category-filter').value;
-  const listed = rows.filter(e => !filter || e.category === filter).sort((a, b) => b.date.localeCompare(a.date));
+  const listed = rows.filter(e => !filter || (filter === 'topup' ? isTopup(e) : !isTopup(e) && e.category === filter)).sort((a, b) => b.date.localeCompare(a.date));
   byId('entries').replaceChildren(...listed.map(expense => {
     const button = el('button', undefined, 'entry');
     const details = el('span');
     const cost = el('span');
-    details.append(el('strong', expense.title), el('small', expense.date + ' · ' + expense.category));
+    const method = payments.get(expense.payment ?? '');
+    const wallet = expense.wallet;
+    const descriptor = isTopup(expense) ? method + ' → ' + wallet : method + (wallet ? ' · ' + wallet : '');
+    details.append(el('strong', expense.title), el('small', expense.date + ' · ' + (isTopup(expense) ? '儲值' : expense.category)),
+      el('small', descriptor));
+    if (isTopup(expense)) {
+      cost.append(el('strong', '+' + expense.currency + ' ' + twd.format(expense.amount)), el('small', '交通卡轉入'));
+      button.append(details, cost);
+      button.onclick = () => openExpense(expense);
+      return button;
+    }
     if (expense.note) details.append(el('small', expense.note));
     cost.append(el('strong', money(personalCents(expense))));
     if (expense.advance) {
@@ -223,9 +246,10 @@ function addPerson(person = {}) {
 }
 function updateAdvance(reset = false) {
   const selected = advanceMode.value;
-  const enabled = mode === 'travel' && !!selected;
+  const travelExpense = mode === 'travel' && !isTopup({kind: kindField.value});
+  const enabled = travelExpense && !!selected;
   if (reset) advanceRows.replaceChildren();
-  byId('advance-fields').hidden = mode !== 'travel';
+  byId('advance-fields').hidden = !travelExpense;
   byId('advance-details').hidden = !enabled;
   if (!enabled) advanceRows.replaceChildren();
   if (enabled && !advanceRows.children.length) addPerson();
@@ -239,7 +263,7 @@ function updateAdvance(reset = false) {
   estimate();
 }
 function readAdvance() {
-  if (mode !== 'travel' || !advanceMode.value) return undefined;
+  if (mode !== 'travel' || kindField.value === 'topup' || !advanceMode.value) return undefined;
   const people = Array.from(advanceRows.children, row => {
     const name = row.querySelector('select');
     const amount = row.querySelector('input');
@@ -258,13 +282,35 @@ function estimate() {
   const draft = {tripId, amount: Number(field(expenseForm, 'amount').value), rate: foreign ? Number(rate.value) : 1, advance: readAdvance()};
   byId('personal-estimate').textContent = draft.advance && validAdvance(draft) ? '計入我的旅費 ' + money(personalCents(draft)) : '';
 }
-function openExpense(expense) {
+const kindField = field(expenseForm, 'kind');
+const paymentField = field(expenseForm, 'payment');
+const walletField = field(expenseForm, 'wallet');
+function updateTransaction(payment = paymentField.value) {
+  const topup = kindField.value === 'topup';
+  const methods = [...payments].filter(([key]) => !topup || (key && key !== 'wallet'));
+  options(paymentField, methods, methods.some(([key]) => key === payment) ? payment : topup ? 'credit' : '');
+  walletField.required = topup || paymentField.value === 'wallet';
+  walletField.disabled = !walletField.required;
+  byId('wallet-label').hidden = !walletField.required;
+  byId('payment-label').textContent = topup ? '儲值付款方式' : '付款方式';
+  byId('topup-hint').hidden = !topup;
+  byId('expense-category-label').hidden = topup;
+  if (topup) advanceMode.value = '';
+  updateAdvance();
+}
+kindField.onchange = () => updateTransaction();
+paymentField.onchange = () => updateTransaction();
+function openExpense(expense, date = today()) {
   editingExpense = expense;
   expenseForm.reset();
+  kindField.value = expense?.kind ?? 'expense';
+  walletField.value = expense?.wallet ?? '';
+  const walletNames = [...new Set(data.expenses.map(row => row.wallet).filter(Boolean))];
+  byId('wallet-names').replaceChildren(...walletNames.map(name => new Option(name, name)));
   const currency = expense?.currency ?? (mode === 'travel' ? activeTrip()?.currency : 'TWD') ?? 'TWD';
   field(expenseForm, 'title').value = expense?.title ?? '';
   field(expenseForm, 'amount').value = expense?.amount ?? '';
-  field(expenseForm, 'date').value = expense?.date ?? today();
+  field(expenseForm, 'date').value = expense?.date ?? date;
   field(expenseForm, 'category').value = expense?.category ?? categories[0];
   field(expenseForm, 'currency').value = currency;
   const last = lastRate(currency);
@@ -277,7 +323,7 @@ function openExpense(expense) {
   const recorded = expense?.advance?.people ?? [];
   advanceNames = [...new Set([...tripCompanions(activeTrip()), ...recorded.map(person => person.name)])];
   for (const person of recorded) addPerson(person);
-  updateAdvance();
+  updateTransaction(expense?.payment ?? '');
   byId('expense-dialog').showModal();
 }
 function lastRate(currency) {
@@ -306,7 +352,12 @@ expenseForm.onsubmit = event => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(expenseForm));
   const title = form.title.trim();
-  if (!title) return alert('請輸入支出項目。');
+  if (!title) return alert('請輸入交易項目。');
+  if (form.wallet !== undefined) {
+    form.wallet = form.wallet.trim();
+    if (!form.wallet) return alert('請輸入交通卡名稱。');
+  }
+  if (form.kind === 'topup') form.category = '其他';
   delete form.advanceMode;
   const row = {...form, title, id: editingExpense?.id ?? crypto.randomUUID(),
     tripId: editingExpense?.tripId ?? (mode === 'travel' ? tripId : ''),
@@ -318,7 +369,7 @@ expenseForm.onsubmit = event => {
   }
   if (cents(row) < 1) return alert('換算金額須至少為 NT$0.01。');
   if (saveForm(expenseForm, 'expenses', row, editingExpense, '支出已儲存。')) {
-    if (mode === 'daily') byId('month').value = row.date.slice(0, 7);
+    calendarMonth = row.date.slice(0, 7);
     byId('category-filter').value = '';
     render();
   }
@@ -334,12 +385,16 @@ function openTrip(trip) {
   editingTrip = trip;
   tripForm.reset();
   for (const name of ['title', 'start', 'end']) field(tripForm, name).value = trip?.[name] ?? '';
-  field(tripForm, 'currency').value = trip?.currency ?? 'JPY';
+  field(tripForm, 'region').value = trip ? tripRegion(trip) : 'domestic';
+  field(tripForm, 'currency').value = trip?.currency ?? 'TWD';
   field(tripForm, 'companions').value = tripCompanions(trip).join('\n');
   byId('trip-title').textContent = trip ? '編輯旅程' : '新增旅程';
   byId('delete-trip').hidden = !trip;
   byId('trip-dialog').showModal();
 }
+field(tripForm, 'region').onchange = event => {
+  field(tripForm, 'currency').value = event.target.value === 'domestic' ? 'TWD' : 'JPY';
+};
 tripForm.onsubmit = event => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(tripForm));
@@ -351,6 +406,7 @@ tripForm.onsubmit = event => {
   const row = {...form, title, companions, id: editingTrip?.id ?? crypto.randomUUID()};
   if (saveForm(tripForm, 'trips', row, editingTrip, '旅程已儲存。')) {
     tripId = row.id;
+    if (row.start || row.end) calendarMonth = (row.start || row.end).slice(0, 7);
     byId('category-filter').value = '';
     render();
   }
@@ -381,15 +437,132 @@ for (const name of ['daily', 'travel']) {
 }
 byId('trips').onchange = event => {
   tripId = event.target.value;
+  const trip = activeTrip();
+  if (trip?.start || trip?.end) calendarMonth = (trip.start || trip.end).slice(0, 7);
   byId('category-filter').value = '';
   render();
 };
-byId('month').value = today().slice(0, 7);
-byId('month').onchange = render;
+byId('prev-month').onclick = () => moveMonth(-1);
+byId('next-month').onclick = () => moveMonth(1);
+byId('current-month').onclick = () => {
+  calendarMonth = today().slice(0, 7);
+  render();
+};
 byId('category-filter').onchange = render;
-options(byId('category-filter'), [['', '全部分類'], ...categories.map(value => [value, value])]);
+options(byId('category-filter'), [['', '全部分類'], ...categories.map(value => [value, value]), ['topup', '交通卡儲值']]);
 options(field(expenseForm, 'category'), categories.map(value => [value, value]));
 for (const form of [expenseForm, tripForm]) options(field(form, 'currency'), currencies.map(value => [value, value]));
+function moveMonth(delta) {
+  const [year, month] = calendarMonth.split('-').map(Number);
+  const next = new Date(year, month - 1 + delta, 1);
+  calendarMonth = next.toLocaleDateString('sv-SE').slice(0, 7);
+  render();
+}
+function tripsOnDate(trips, date) {
+  return trips.filter(trip => {
+    const start = trip.start || trip.end;
+    const end = trip.end || trip.start;
+    return !!start && start <= date && date <= end;
+  });
+}
+function renderCalendar() {
+  const [year, month] = calendarMonth.split('-').map(Number);
+  const first = new Date(year, month - 1, 1).getDay();
+  const count = new Date(year, month, 0).getDate();
+  const currentDate = today();
+  byId('calendar-title').textContent = year + '年' + month + '月';
+  const days = byId('calendar-days');
+  days.replaceChildren();
+  const totals = new Map();
+  for (const expense of ledgerRows()) {
+    if (isTopup(expense)) continue;
+    totals.set(expense.date, (totals.get(expense.date) ?? 0) + personalCents(expense));
+  }
+  for (let i = 0; i < first; i++) {
+    const placeholder = el('div', undefined, 'calendar-blank');
+    placeholder.setAttribute('aria-hidden', 'true');
+    days.append(placeholder);
+  }
+  for (let day = 1; day <= count; day++) {
+    const date = calendarMonth + '-' + String(day).padStart(2, '0');
+    const trips = tripsOnDate(data.trips, date);
+    const cell = el('div', undefined, 'calendar-day');
+    if (trips.length) cell.classList.add(...new Set(trips.map(tripRegion)));
+    const button = el('button', String(day), 'calendar-date');
+    button.setAttribute('aria-label', date + (mode === 'travel' ? ' 新增旅行交易' : ' 新增日常交易'));
+    if (date === currentDate) button.setAttribute('aria-current', 'date');
+    button.disabled = mode === 'travel' && !activeTrip();
+    button.onclick = () => openExpense(undefined, date);
+    cell.append(button);
+    if (totals.has(date)) cell.append(el('small', money(totals.get(date)), 'calendar-amount'));
+    for (const trip of trips) {
+      const label = el('button', trip.title, 'calendar-trip ' + tripRegion(trip));
+      label.title = trip.title;
+      label.setAttribute('aria-label', date + ' 記入 ' + trip.title);
+      label.onclick = () => {
+        mode = 'travel';
+        tripId = trip.id;
+        byId('category-filter').value = '';
+        render();
+        openExpense(undefined, date);
+      };
+      cell.append(label);
+    }
+    days.append(cell);
+  }
+}
+function ledgerRows() {
+  const month = calendarMonth;
+  return data.expenses.filter(row => mode === 'daily'
+    ? row.tripId === '' && (!month || row.date.startsWith(month))
+    : !!tripId && row.tripId === tripId);
+}
+function walletBalances(rows) {
+  const cards = new Map();
+  for (const row of rows) {
+    if (!row.wallet || (!isTopup(row) && (row.payment !== 'wallet' || row.advance?.mode === 'payable'))) continue;
+    const key = JSON.stringify([row.wallet, row.currency]);
+    const amount = Math.round(row.amount * 100) * (isTopup(row) ? 1 : -1);
+    cards.set(key, (cards.get(key) ?? 0) + amount);
+  }
+  return cards;
+}
+function renderWallets() {
+  const wallets = byId('wallets');
+  wallets.replaceChildren();
+  for (const [key, balance] of walletBalances(data.expenses)) {
+    const [name, currency] = JSON.parse(key);
+    const row = el('div', undefined, 'settlement-row');
+    row.append(el('strong', name), el('strong', currency + ' ' + twd.format(balance / 100)));
+    if (balance < 0) row.append(el('small', '帳面為負，請確認期初餘額或儲值是否已登錄。'));
+    wallets.append(row);
+  }
+  byId('wallet-card').hidden = !wallets.children.length;
+}
+function csvCell(value) {
+  let text = String(value ?? '');
+  if (typeof value === 'string' && (/^\s*[=+@-]/.test(text) || /^[\t\r\n]/.test(text))) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+}
+function ledgerCsv(rows, account) {
+  const headers = ['帳本', '日期', '項目', '交易類型', '分類', '付款方式', '交通卡', '原幣', '原幣金額', '台幣匯率', '我的支出 TWD', '代墊方向', '代墊分攤（原幣）', '備註'];
+  const values = rows.slice().sort((a, b) => b.date.localeCompare(a.date)).map(row => [
+    account, row.date, row.title, isTopup(row) ? '交通卡儲值' : '支出', isTopup(row) ? '' : row.category,
+    payments.get(row.payment ?? ''), row.wallet, row.currency, row.amount, row.rate, personalCents(row) / 100,
+    row.advance ? (row.advance.mode === 'receivable' ? '我先付' : '同行者先付') : '',
+    row.advance?.people.map(person => person.name + ' ' + person.amount).join('、'), row.note
+  ]);
+  return '\uFEFF' + [headers, ...values].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+byId('export-csv').onclick = () => {
+  const account = mode === 'daily' ? '日常帳本' : activeTrip()?.title;
+  const url = URL.createObjectURL(new Blob([ledgerCsv(ledgerRows(), account)], {type:'text/csv;charset=utf-8'}));
+  const link = el('a');
+  link.href = url;
+  link.download = '旅途帳本-' + (mode === 'daily' ? calendarMonth : '旅行-' + today()) + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
 byId('export').onclick = () => {
   if (storageError) return alert('目前無法讀取帳本。');
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}));

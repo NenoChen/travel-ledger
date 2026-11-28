@@ -16,19 +16,29 @@
 <header><div class="shell brand"><img src="./icons/192.png" alt="" width="42" height="42"><strong>旅途帳本</strong><button id="tools" class="quiet">備份與安裝</button></div></header>
 <main class="shell">
 <nav aria-label="帳本切換"><button id="daily" aria-pressed="true">日常帳本</button><button id="travel" aria-pressed="false">旅行帳本</button></nav>
+<section class="card calendar-card" aria-label="記帳月曆">
+<div class="calendar-toolbar"><button id="prev-month" aria-label="上個月">‹</button><h2 id="calendar-title" aria-live="polite"></h2><button id="next-month" aria-label="下個月">›</button><button id="current-month" class="quiet">今天</button></div>
+<div class="calendar-legend"><span class="domestic">國內旅遊</span><span class="international">出國旅遊</span></div>
+<div class="calendar-week" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+<div id="calendar-days" class="calendar-grid"></div>
+</section>
 <section class="hero">
 <div class="top"><div><p id="eyebrow">日常支出</p><h1 id="heading">日常帳本</h1></div><button id="new-trip" hidden>＋ 新增旅程</button></div>
-<div id="filters"><label id="month-label">月份 <input id="month" type="month"></label><label id="trip-label" hidden>旅程 <select id="trips"></select></label><button id="edit-trip" class="quiet" hidden>編輯旅程</button></div>
-<div class="top total"><div><p id="total-label">本月總支出</p><strong id="total">NT$0</strong><p id="count">0 筆支出</p></div><button id="new-expense" class="primary">＋ 記一筆</button></div>
+<div id="filters"><label id="trip-label" hidden>旅程 <select id="trips"></select></label><button id="edit-trip" class="quiet" hidden>編輯旅程</button></div>
+<div class="top total"><div><p id="total-label">本月總支出</p><strong id="total">NT$0</strong><p id="count">0 筆支出</p></div><div class="ledger-actions"><button id="export-csv">匯出 CSV</button><button id="new-expense" class="primary">＋ 記一筆</button></div></div>
 </section>
 <p id="status" role="status"></p>
 <section id="settlement-card" class="card settlement" hidden><h2>旅程代墊結算</h2><div id="settlement"></div></section>
-<div class="panels"><section class="card"><h2>分類小計</h2><div id="categories"></div></section><section class="card"><div class="top"><h2>支出明細</h2><select id="category-filter" aria-label="篩選支出分類"></select></div><div id="entries"></div></section></div>
+<section class="card settlement" id="wallet-card" hidden><h2>交通卡帳面餘額</h2><p class="empty">依所有帳本中已登錄的儲值與消費計算，同張卡請沿用相同名稱。</p><div id="wallets"></div></section>
+<div class="panels"><section class="card"><h2>花費分類圖表</h2><div id="categories"></div></section><section class="card"><div class="top"><h2>交易明細</h2><select id="category-filter" aria-label="篩選支出分類"></select></div><div id="entries"></div></section></div>
 </main>
 <dialog id="expense-dialog"><form id="expense-form">
 <div class="top"><h2 id="expense-title">新增支出</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
+<div class="fields"><label>交易類型<select name="kind"><option value="expense">支出</option><option value="topup">交通卡儲值</option></select></label><label><span id="payment-label">付款方式</span><select name="payment"></select></label></div>
+<label id="wallet-label" hidden>交通卡名稱<input name="wallet" maxlength="40" list="wallet-names" placeholder="例如：我的 Suica"></label><datalist id="wallet-names"></datalist>
+<p id="topup-hint" class="empty" hidden>儲值只增加交通卡餘額，刷交通卡消費時才計入支出。</p>
 <label>項目<input name="title" maxlength="80" required placeholder="例如：新幹線車票"></label>
-<div class="fields"><label>日期<input type="date" name="date" required></label><label>分類<select name="category" required></select></label></div>
+<div class="fields"><label>日期<input type="date" name="date" required></label><label id="expense-category-label">分類<select name="category" required></select></label></div>
 <div class="fields"><label>金額<input type="number" name="amount" min="0.01" max="999999999" step="0.01" inputmode="decimal" required></label><label>幣別<select name="currency"></select></label></div>
 <label id="rate-label" hidden>每 1 單位外幣可換多少台幣<input type="number" name="rate" min="0.000001" max="100000" step="0.000001" inputmode="decimal" placeholder="手動輸入匯率"></label>
 <output id="estimate"></output>
@@ -49,7 +59,7 @@
 <div class="top"><h2 id="trip-title">新增旅程</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
 <label>旅程名稱<input name="title" maxlength="60" placeholder="例如：東京與濱松" required></label>
 <div class="fields"><label>出發日（選填）<input type="date" name="start"></label><label>回程日（選填）<input type="date" name="end"></label></div>
-<label>預設幣別<select name="currency"></select></label>
+<div class="fields"><label>旅遊地區<select name="region"><option value="domestic">國內</option><option value="international">國外</option></select></label><label>預設幣別<select name="currency"></select></label></div>
 <label>同行者（選填，每行一人）<textarea name="companions" rows="3" placeholder="小林&#10;小陳"></textarea></label>
 <div class="actions"><button type="button" id="delete-trip" class="danger" hidden>刪除旅程</button><button type="submit" class="primary">儲存旅程</button></div>
 </form></dialog>

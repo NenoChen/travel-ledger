@@ -36,3 +36,37 @@ legend{font-weight:700;padding-inline:.25rem}
 }
 textarea{font:inherit;font-size:16px;width:100%;min-width:0;padding:.45rem;border:1px solid #b8c8be;border-radius:9px;color:var(--ink);resize:vertical}
 #no-companions{font-size:.9rem;color:#52675e}
+.ledger-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.category .top{flex-wrap:wrap;gap:.25rem .6rem}
+.category:nth-child(5n+2) .bar span{background:#356ea4}
+.category:nth-child(5n+3) .bar span{background:#a36023}
+.category:nth-child(5n+4) .bar span{background:#795991}
+.category:nth-child(5n+5) .bar span{background:#a34d5a}
+
+.calendar-card{margin-bottom:1rem}
+.calendar-toolbar{display:grid;grid-template-columns:auto 1fr auto auto;gap:.45rem;align-items:center}
+.calendar-toolbar h2{text-align:center}
+.calendar-toolbar button{padding:.35rem .6rem}
+.calendar-legend{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0 .4rem}
+.calendar-legend span,.calendar-trip{border-radius:6px;padding:.15rem .4rem;font-size:.875rem}
+.calendar-legend .domestic,.calendar-trip.domestic{background:#ccebd9;color:#174936}
+.calendar-legend .international,.calendar-trip.international{background:#dce6ff;color:#263c76}
+.calendar-week,.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-week{text-align:center;color:#52675e;font-size:.875rem;padding-bottom:.35rem}
+.calendar-grid{gap:3px}
+.calendar-day,.calendar-blank{min-width:0;min-height:70px;background:#f1f5f1;border-radius:7px;padding:2px}
+.calendar-day.domestic{background:#e5f4eb}
+.calendar-day.international{background:#edf2ff}
+.calendar-day.domestic.international{background:linear-gradient(135deg,#e5f4eb 50%,#edf2ff 50%)}
+.calendar-date{width:100%;min-height:42px;border:0;padding:0;background:transparent}
+.calendar-date[aria-current=date]{background:var(--ink);color:white}
+.calendar-amount,.calendar-trip{display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.calendar-amount{color:#315e48;font-size:.75rem;padding:1px}
+.calendar-trip{min-height:30px;border:0;margin-top:2px;padding-inline:2px}
+@media(max-width:480px){
+  .calendar-card{padding:.6rem}
+  .calendar-grid{gap:2px}
+  .calendar-day,.calendar-blank{padding:1px;min-height:64px}
+  .calendar-trip{font-size:.75rem}
+  .calendar-amount{font-size:.7rem}
+}
