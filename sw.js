@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const prefix = 'travel-ledger:' + scope + ':';
-const cacheName = prefix + 'v5';
+const cacheName = prefix + 'v6';
 const files = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './icons/192.png', './icons/512.png', './icons/maskable.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>

@@ -3,6 +3,14 @@ const categories = ['餐飲', '交通', '機票', '住宿', '購物', '門票與
 const currencies = ['TWD', 'JPY', 'USD', 'EUR', 'KRW', 'CNY', 'HKD', 'SGD', 'THB', 'GBP', 'AUD', 'CAD', 'VND', 'MYR', 'CHF', 'PHP'];
 const payments = new Map([['', '未分類'], ['cash', '現金'], ['credit', '信用卡'], ['wallet', '交通卡'], ['other', '其他']]);
 const isTopup = row => row.kind === 'topup';
+const itemLabel = row => row.title?.trim() || (isTopup(row) ? '交通卡儲值' : row.category);
+const commonItems = new Map([
+  ['餐飲', ['早餐', '午餐', '晚餐', '咖啡']],
+  ['交通', ['捷運／地鐵', '火車', '公車', '計程車']],
+  ['機票', ['機票', '托運行李']], ['住宿', ['飯店', '民宿']],
+  ['購物', ['日用品', '伴手禮', '超商']], ['門票與活動', ['門票', '導覽']],
+  ['通訊', ['SIM 卡', 'eSIM']], ['保險', ['旅遊保險']], ['生活', ['水電費', '房租']]
+]);
 const tripRegion = trip => trip.region ?? (trip.currency === 'TWD' ? 'domestic' : 'international');
 const storageKey = 'travel-ledger:v1:' + location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/');
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,7 +84,7 @@ function validate(input) {
   }
   const ids = new Set();
   for (const e of input.expenses) {
-    if (!required(e?.id, 80) || ids.has(e.id) || !required(e.title, 80) || !date(e.date) ||
+    if (!required(e?.id, 80) || ids.has(e.id) || (e.title !== undefined && !string(e.title, 80)) || !date(e.date) ||
         (e.tripId !== '' && !trips.has(e.tripId)) || !categories.includes(e.category) || !currencies.includes(e.currency) ||
         !string(e.note, 200) || !number(e.amount, .01, 999999999) || !number(e.rate, .000001, 100000) ||
         (e.currency === 'TWD' && e.rate !== 1) || cents(e) < 1 || !Number.isSafeInteger(cents(e))) throw Error();
@@ -176,7 +184,7 @@ function render() {
     const method = payments.get(expense.payment ?? '');
     const wallet = expense.wallet;
     const descriptor = isTopup(expense) ? method + ' → ' + wallet : method + (wallet ? ' · ' + wallet : '');
-    details.append(el('strong', expense.title), el('small', expense.date + ' · ' + (isTopup(expense) ? '儲值' : expense.category)),
+    details.append(el('strong', itemLabel(expense)), el('small', expense.date + ' · ' + (isTopup(expense) ? '儲值' : expense.category)),
       el('small', descriptor));
     if (isTopup(expense)) {
       cost.append(el('strong', '+' + expense.currency + ' ' + twd.format(expense.amount)), el('small', '交通卡轉入'));
@@ -292,6 +300,8 @@ function updateTransaction(payment = paymentField.value) {
   walletField.required = topup || paymentField.value === 'wallet';
   walletField.disabled = !walletField.required;
   byId('wallet-label').hidden = !walletField.required;
+  updateWalletChoice();
+  renderItemShortcuts();
   byId('payment-label').textContent = topup ? '儲值付款方式' : '付款方式';
   byId('topup-hint').hidden = !topup;
   byId('expense-category-label').hidden = topup;
@@ -300,13 +310,54 @@ function updateTransaction(payment = paymentField.value) {
 }
 kindField.onchange = () => updateTransaction();
 paymentField.onchange = () => updateTransaction();
+const walletChoice = byId('wallet-choice');
+const itemField = field(expenseForm, 'title');
+const categoryField = field(expenseForm, 'category');
+let savedWallets = [];
+function updateWalletChoice() {
+  const useWallet = !walletField.disabled;
+  const useCustom = walletChoice.value === 'new';
+  byId('wallet-custom').hidden = !useCustom;
+  walletField.required = useWallet && useCustom;
+  walletChoice.disabled = !useWallet;
+}
+walletChoice.onchange = () => {
+  walletField.value = walletChoice.value === 'new' ? '' : savedWallets[Number(walletChoice.value)];
+  updateWalletChoice();
+  if (walletChoice.value === 'new') walletField.focus();
+};
+function renderItemShortcuts() {
+  const topup = kindField.value === 'topup';
+  const category = categoryField.value;
+  const recent = ledgerRows().filter(row => isTopup(row) === topup && (topup || row.category === category))
+    .map(row => row.title).filter(title => typeof title === 'string' && title.trim());
+  const choices = [...new Set([...recent.slice(0, 3), ...(topup ? ['交通卡儲值'] : commonItems.get(category) ?? [])])].slice(0, 6);
+  const container = byId('item-shortcuts');
+  container.replaceChildren(...choices.map(title => {
+    const button = el('button', title);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(itemField.value === title));
+    button.onclick = () => {
+      itemField.value = itemField.value === title ? '' : title;
+      for (const choice of container.children) choice.setAttribute('aria-pressed', String(choice.textContent === itemField.value));
+    };
+    return button;
+  }));
+  container.hidden = !choices.length;
+}
+categoryField.onchange = renderItemShortcuts;
+itemField.oninput = () => {
+  for (const choice of byId('item-shortcuts').children) choice.setAttribute('aria-pressed', String(choice.textContent === itemField.value));
+};
 function openExpense(expense, date = today()) {
   editingExpense = expense;
   expenseForm.reset();
   kindField.value = expense?.kind ?? 'expense';
-  walletField.value = expense?.wallet ?? '';
-  const walletNames = [...new Set(data.expenses.map(row => row.wallet).filter(Boolean))];
-  byId('wallet-names').replaceChildren(...walletNames.map(name => new Option(name, name)));
+  savedWallets = [...new Set(data.expenses.map(row => row.wallet).filter(Boolean))];
+  const selectedWallet = expense?.wallet ?? savedWallets[0] ?? '';
+  const walletIndex = savedWallets.indexOf(selectedWallet);
+  options(walletChoice, [...savedWallets.map((name, index) => [String(index), name]), ['new', '＋ 新增交通卡']], walletIndex < 0 ? 'new' : String(walletIndex));
+  walletField.value = selectedWallet;
   const currency = expense?.currency ?? (mode === 'travel' ? activeTrip()?.currency : 'TWD') ?? 'TWD';
   field(expenseForm, 'title').value = expense?.title ?? '';
   field(expenseForm, 'amount').value = expense?.amount ?? '';
@@ -352,7 +403,6 @@ expenseForm.onsubmit = event => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(expenseForm));
   const title = form.title.trim();
-  if (!title) return alert('請輸入交易項目。');
   if (form.wallet !== undefined) {
     form.wallet = form.wallet.trim();
     if (!form.wallet) return alert('請輸入交通卡名稱。');
@@ -547,7 +597,7 @@ function csvCell(value) {
 function ledgerCsv(rows, account) {
   const headers = ['帳本', '日期', '項目', '交易類型', '分類', '付款方式', '交通卡', '原幣', '原幣金額', '台幣匯率', '我的支出 TWD', '代墊方向', '代墊分攤（原幣）', '備註'];
   const values = rows.slice().sort((a, b) => b.date.localeCompare(a.date)).map(row => [
-    account, row.date, row.title, isTopup(row) ? '交通卡儲值' : '支出', isTopup(row) ? '' : row.category,
+    account, row.date, itemLabel(row), isTopup(row) ? '交通卡儲值' : '支出', isTopup(row) ? '' : row.category,
     payments.get(row.payment ?? ''), row.wallet, row.currency, row.amount, row.rate, personalCents(row) / 100,
     row.advance ? (row.advance.mode === 'receivable' ? '我先付' : '同行者先付') : '',
     row.advance?.people.map(person => person.name + ' ' + person.amount).join('、'), row.note

@@ -70,3 +70,7 @@ textarea{font:inherit;font-size:16px;width:100%;min-width:0;padding:.45rem;borde
   .calendar-trip{font-size:.75rem}
   .calendar-amount{font-size:.7rem}
 }
+
+.item-shortcuts{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.45rem}
+.item-shortcuts button{max-width:100%;overflow-wrap:anywhere;min-height:36px;padding:.28rem .6rem;font-size:.875rem}
+.item-shortcuts button[aria-pressed=true]{background:#e4f2de;border-color:#62946c;color:#174936}

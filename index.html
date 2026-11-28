@@ -35,11 +35,12 @@
 <dialog id="expense-dialog"><form id="expense-form">
 <div class="top"><h2 id="expense-title">新增支出</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
 <div class="fields"><label>交易類型<select name="kind"><option value="expense">支出</option><option value="topup">交通卡儲值</option></select></label><label><span id="payment-label">付款方式</span><select name="payment"></select></label></div>
-<label id="wallet-label" hidden>交通卡名稱<input name="wallet" maxlength="40" list="wallet-names" placeholder="例如：我的 Suica"></label><datalist id="wallet-names"></datalist>
+<div id="wallet-label" hidden><label>交通卡<select id="wallet-choice"></select></label><label id="wallet-custom">新卡名稱<input name="wallet" maxlength="40" placeholder="例如：我的 Suica"></label></div>
 <p id="topup-hint" class="empty" hidden>儲值只增加交通卡餘額，刷交通卡消費時才計入支出。</p>
-<label>項目<input name="title" maxlength="80" required placeholder="例如：新幹線車票"></label>
 <div class="fields"><label>日期<input type="date" name="date" required></label><label id="expense-category-label">分類<select name="category" required></select></label></div>
-<div class="fields"><label>金額<input type="number" name="amount" min="0.01" max="999999999" step="0.01" inputmode="decimal" required></label><label>幣別<select name="currency"></select></label></div>
+<div class="fields"><label>金額<input autofocus type="number" name="amount" min="0.01" max="999999999" step="0.01" inputmode="decimal" required></label><label>幣別<select name="currency"></select></label></div>
+<label>項目（選填）<input name="title" maxlength="80" placeholder="留白時，明細會顯示分類"></label>
+<div id="item-shortcuts" class="item-shortcuts" role="group" aria-label="常用項目"></div>
 <label id="rate-label" hidden>每 1 單位外幣可換多少台幣<input type="number" name="rate" min="0.000001" max="100000" step="0.000001" inputmode="decimal" placeholder="手動輸入匯率"></label>
 <output id="estimate"></output>
 <fieldset id="advance-fields" hidden>
