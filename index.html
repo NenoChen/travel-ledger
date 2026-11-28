@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#132b27">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>旅途帳本</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/192.png">
+<link rel="icon" href="./icons/192.png">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><div class="shell brand"><img src="./icons/192.png" alt="" width="42" height="42"><strong>旅途帳本</strong><button id="tools" class="quiet">備份與安裝</button></div></header>
+<main class="shell">
+<nav aria-label="帳本切換"><button id="daily" aria-pressed="true">日常帳本</button><button id="travel" aria-pressed="false">旅行帳本</button></nav>
+<section class="hero">
+<div class="top"><div><p id="eyebrow">日常支出</p><h1 id="heading">日常帳本</h1></div><button id="new-trip" hidden>＋ 新增旅程</button></div>
+<div id="filters"><label id="month-label">月份 <input id="month" type="month"></label><label id="trip-label" hidden>旅程 <select id="trips"></select></label><button id="edit-trip" class="quiet" hidden>編輯旅程</button></div>
+<div class="top total"><div><p id="total-label">本月總支出</p><strong id="total">NT$0</strong><p id="count">0 筆支出</p></div><button id="new-expense" class="primary">＋ 記一筆</button></div>
+</section>
+<p id="status" role="status"></p>
+<div class="panels"><section class="card"><h2>分類小計</h2><div id="categories"></div></section><section class="card"><div class="top"><h2>支出明細</h2><select id="category-filter" aria-label="篩選支出分類"></select></div><div id="entries"></div></section></div>
+</main>
+<dialog id="expense-dialog"><form id="expense-form">
+<div class="top"><h2 id="expense-title">新增支出</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
+<label>項目<input name="title" maxlength="80" required placeholder="例如：新幹線車票"></label>
+<div class="fields"><label>日期<input type="date" name="date" required></label><label>分類<select name="category" required></select></label></div>
+<div class="fields"><label>金額<input type="number" name="amount" min="0.01" max="999999999" step="0.01" inputmode="decimal" required></label><label>幣別<select name="currency"></select></label></div>
+<label id="rate-label" hidden>每 1 單位外幣可換多少台幣<input type="number" name="rate" min="0.000001" max="100000" step="0.000001" inputmode="decimal" placeholder="手動輸入匯率"></label>
+<output id="estimate"></output>
+<label>備註<input name="note" maxlength="200" placeholder="選填"></label>
+<div class="actions"><button type="button" id="delete-expense" class="danger" hidden>刪除</button><button type="submit" class="primary">儲存支出</button></div>
+</form></dialog>
+<dialog id="trip-dialog"><form id="trip-form">
+<div class="top"><h2 id="trip-title">新增旅程</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
+<label>旅程名稱<input name="title" maxlength="60" placeholder="例如：東京與濱松" required></label>
+<div class="fields"><label>出發日（選填）<input type="date" name="start"></label><label>回程日（選填）<input type="date" name="end"></label></div>
+<label>預設幣別<select name="currency"></select></label>
+<div class="actions"><button type="button" id="delete-trip" class="danger" hidden>刪除旅程</button><button type="submit" class="primary">儲存旅程</button></div>
+</form></dialog>
+<dialog id="tools-dialog"><div class="top"><h2>備份與安裝</h2><button type="button" data-close class="quiet" aria-label="關閉">✕</button></div>
+<p>資料儲存在這部裝置的瀏覽器。換裝置前請先匯出備份。</p>
+<div class="actions"><button id="export">匯出 JSON</button><button id="import">還原 JSON</button><input id="backup-file" type="file" accept=".json,application/json" hidden></div>
+<p id="offline">正在確認離線功能…</p><p>iPhone／iPad 可用 Safari 的「分享」→「加入主畫面」。Android 可從 Chrome 選單安裝。</p>
+<button id="install" class="primary" hidden>安裝旅途帳本</button>
+</dialog>
+</body>
+</html>
