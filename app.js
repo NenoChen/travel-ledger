@@ -7,7 +7,25 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 const twd = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 0, maximumFractionDigits: 2});
 const money = cents => 'NT$' + twd.format(cents / 100);
 const cents = expense => Math.round(expense.amount * expense.rate * 100);
-const sum = rows => rows.reduce((total, row) => total + cents(row), 0);
+const advanceCents = (expense, amount) => cents({amount, rate: expense.rate});
+function personalCents(expense) {
+  if (!expense.advance) return cents(expense);
+  const advances = expense.advance.people.reduce((total, person) => total + advanceCents(expense, person.amount), 0);
+  return expense.advance.mode === 'payable' ? advances : cents(expense) - advances;
+}
+const sum = rows => rows.reduce((total, row) => total + personalCents(row), 0);
+function settlement(rows) {
+  const people = new Map();
+  for (const expense of rows) {
+    if (!expense.advance) continue;
+    for (const person of expense.advance.people) {
+      const balance = people.get(person.name) ?? {receivable: 0, payable: 0};
+      balance[expense.advance.mode] += advanceCents(expense, person.amount);
+      people.set(person.name, balance);
+    }
+  }
+  return [...people].sort(([a], [b]) => a.localeCompare(b, 'zh-Hant'));
+}
 const blank = () => ({version: 1, trips: [], expenses: []});
 let data = blank();
 let storageError = false;
@@ -53,10 +71,31 @@ function validate(input) {
         (e.tripId !== '' && !trips.has(e.tripId)) || !categories.includes(e.category) || !currencies.includes(e.currency) ||
         !string(e.note, 200) || !number(e.amount, .01, 999999999) || !number(e.rate, .000001, 100000) ||
         (e.currency === 'TWD' && e.rate !== 1) || cents(e) < 1 || !Number.isSafeInteger(cents(e))) throw Error();
+    if (e.advance !== undefined && !validAdvance(e)) throw Error();
     ids.add(e.id);
   }
-  if (!Number.isSafeInteger(sum(input.expenses))) throw Error();
+  if (!Number.isSafeInteger(input.expenses.reduce((total, expense) => total + cents(expense), 0))) throw Error();
   return input;
+}
+function validAdvance(expense) {
+  const advance = expense.advance;
+  if (!expense.tripId || !advance || !['receivable', 'payable'].includes(advance.mode) ||
+      !Array.isArray(advance.people) || !advance.people.length || advance.people.length > 30 ||
+      (advance.mode === 'payable' && advance.people.length !== 1)) return false;
+  const names = new Set();
+  let original = 0;
+  let converted = 0;
+  for (const person of advance.people) {
+    if (!person || typeof person.name !== 'string' || !person.name || person.name.length > 40 ||
+        person.name !== person.name.trim() || names.has(person.name) ||
+        !Number.isFinite(person.amount) || person.amount < .01 || person.amount > expense.amount) return false;
+    names.add(person.name);
+    original += Math.round(person.amount * 100);
+    const value = advanceCents(expense, person.amount);
+    if (value < 1) return false;
+    converted += value;
+  }
+  return original <= Math.round(expense.amount * 100) && converted <= cents(expense);
 }
 function commit(change, message, restore = false) {
   if (storageError && !restore) {
@@ -88,12 +127,13 @@ function render() {
   byId('new-expense').disabled = !daily && !trip;
   byId('eyebrow').textContent = daily ? '日常支出' : trip && (trip.start || trip.end) ? [trip.start, trip.end].filter(Boolean).join(' ～ ') : '旅行支出';
   byId('heading').textContent = daily ? '日常帳本' : trip?.title ?? '旅行帳本';
-  byId('total-label').textContent = daily ? '所選月份總支出' : '旅程總支出';
+  byId('total-label').textContent = daily ? '所選月份總支出' : '我的旅程總支出';
   options(byId('trips'), data.trips.map(t => [t.id, t.title]), tripId);
   const rows = data.expenses.filter(e => daily
     ? e.tripId === '' && (!byId('month').value || e.date.startsWith(byId('month').value))
     : !!trip && e.tripId === trip.id);
   const total = sum(rows);
+  renderSettlement(daily || !trip ? null : rows);
   byId('total').textContent = money(total);
   byId('count').textContent = rows.length + ' 筆支出';
   const groups = categories.map(category => [category, sum(rows.filter(e => e.category === category))])
@@ -119,8 +159,13 @@ function render() {
     const cost = el('span');
     details.append(el('strong', expense.title), el('small', expense.date + ' · ' + expense.category));
     if (expense.note) details.append(el('small', expense.note));
-    cost.append(el('strong', money(cents(expense))));
-    if (expense.currency !== 'TWD') cost.append(el('small', expense.currency + ' ' + twd.format(expense.amount)));
+    cost.append(el('strong', money(personalCents(expense))));
+    if (expense.advance) {
+      const label = expense.advance.mode === 'receivable' ? '我先付' : '同行者先付';
+      details.append(el('small', label + ' · ' + expense.advance.people.map(person => person.name).join('、')));
+      cost.append(el('small', '原單 ' + expense.currency + ' ' + twd.format(expense.amount)));
+    }
+    if (!expense.advance && expense.currency !== 'TWD') cost.append(el('small', expense.currency + ' ' + twd.format(expense.amount)));
     button.append(details, cost);
     button.onclick = () => openExpense(expense);
     return button;
@@ -130,6 +175,70 @@ function render() {
     byId('entries').append(el('p', message, 'empty'));
   }
 }
+function renderSettlement(rows) {
+  byId('settlement-card').hidden = rows === null;
+  if (rows === null) return;
+  const list = byId('settlement');
+  list.replaceChildren();
+  for (const [name, {receivable, payable}] of settlement(rows)) {
+    const net = receivable - payable;
+    const row = el('div', undefined, 'settlement-row');
+    const person = el('div');
+    person.append(el('strong', name), el('small', '應收 ' + money(receivable) + ' · 應付 ' + money(payable)));
+    row.append(person, el('strong', net === 0 ? '互抵為 0' : (net > 0 ? '對方還我 ' : '我要付對方 ') + money(Math.abs(net))));
+    list.append(row);
+  }
+  if (!list.children.length) list.append(el('p', '這趟旅程尚無代墊紀錄。', 'empty'));
+}
+const advanceMode = field(expenseForm, 'advanceMode');
+const advanceRows = byId('advance-rows');
+function addPerson(person = {}) {
+  const row = el('div', undefined, 'advance-row');
+  const name = el('input');
+  name.maxLength = 40;
+  name.required = true;
+  name.value = person.name ?? '';
+  name.setAttribute('list', 'known-people');
+  const amount = el('input');
+  Object.assign(amount, {type:'number', inputMode:'decimal', min:'.01', max:'999999999', step:'.01', required:true});
+  amount.value = person.amount ?? '';
+  const nameLabel = el('label', '同行者姓名');
+  nameLabel.append(name);
+  const amountLabel = el('label', '代墊金額');
+  amountLabel.append(amount);
+  const remove = el('button', '移除', 'quiet');
+  remove.type = 'button';
+  remove.onclick = () => {
+    row.remove();
+    updateAdvance();
+  };
+  row.append(nameLabel, amountLabel, remove);
+  advanceRows.append(row);
+}
+function updateAdvance(reset = false) {
+  const selected = advanceMode.value;
+  const enabled = mode === 'travel' && !!selected;
+  if (reset) advanceRows.replaceChildren();
+  byId('advance-fields').hidden = mode !== 'travel';
+  byId('advance-details').hidden = !enabled;
+  if (!enabled) advanceRows.replaceChildren();
+  if (enabled && !advanceRows.children.length) addPerson();
+  const multiple = selected === 'receivable';
+  for (const row of advanceRows.children) row.lastElementChild.hidden = !multiple || advanceRows.children.length === 1;
+  byId('add-person').hidden = !multiple || advanceRows.children.length >= 30;
+  byId('advance-hint').textContent = multiple
+    ? '上方金額填整筆付款。下方填各人應還你的金額，幣別與原單相同。'
+    : '上方金額填同行者付的整筆款項。下方填你應還對方的金額，幣別與原單相同。';
+  estimate();
+}
+function readAdvance() {
+  if (mode !== 'travel' || !advanceMode.value) return undefined;
+  const people = Array.from(advanceRows.children, row => {
+    const [name, amount] = row.querySelectorAll('input');
+    return {name: name.value.trim(), amount: Number(amount.value)};
+  });
+  return {mode: advanceMode.value, people};
+}
 function estimate() {
   const foreign = field(expenseForm, 'currency').value !== 'TWD';
   const rate = field(expenseForm, 'rate');
@@ -137,7 +246,9 @@ function estimate() {
   rate.required = foreign;
   rate.disabled = !foreign;
   const value = cents({amount: Number(field(expenseForm, 'amount').value), rate: foreign ? Number(rate.value) : 1});
-  byId('estimate').textContent = foreign && value > 0 ? '約 ' + money(value) : '';
+  byId('estimate').textContent = foreign && value > 0 ? '整筆約 ' + money(value) : '';
+  const draft = {tripId, amount: Number(field(expenseForm, 'amount').value), rate: foreign ? Number(rate.value) : 1, advance: readAdvance()};
+  byId('personal-estimate').textContent = draft.advance && validAdvance(draft) ? '計入我的旅費 ' + money(personalCents(draft)) : '';
 }
 function openExpense(expense) {
   editingExpense = expense;
@@ -153,7 +264,13 @@ function openExpense(expense) {
   field(expenseForm, 'note').value = expense?.note ?? '';
   byId('expense-title').textContent = expense ? '編輯支出' : '新增支出';
   byId('delete-expense').hidden = !expense;
-  estimate();
+  advanceMode.value = expense?.advance?.mode ?? '';
+  advanceRows.replaceChildren();
+  for (const person of expense?.advance?.people ?? []) addPerson(person);
+  const known = byId('known-people');
+  const names = settlement(data.expenses.filter(e => e.tripId === tripId)).map(([name]) => name);
+  known.replaceChildren(...names.map(name => new Option(name, name)));
+  updateAdvance();
   byId('expense-dialog').showModal();
 }
 function lastRate(currency) {
@@ -167,6 +284,12 @@ function saveForm(form, key, row, editing, message) {
   return true;
 }
 expenseForm.oninput = estimate;
+advanceMode.onchange = () => updateAdvance(true);
+byId('add-person').onclick = () => {
+  addPerson();
+  updateAdvance();
+  advanceRows.lastElementChild.querySelector('input').focus();
+};
 field(expenseForm, 'currency').onchange = () => {
   const currency = field(expenseForm, 'currency').value;
   field(expenseForm, 'rate').value = currency === editingExpense?.currency ? editingExpense.rate : lastRate(currency);
@@ -177,9 +300,15 @@ expenseForm.onsubmit = event => {
   const form = Object.fromEntries(new FormData(expenseForm));
   const title = form.title.trim();
   if (!title) return alert('請輸入支出項目。');
+  delete form.advanceMode;
   const row = {...form, title, id: editingExpense?.id ?? crypto.randomUUID(),
     tripId: editingExpense?.tripId ?? (mode === 'travel' ? tripId : ''),
     amount: Number(form.amount), rate: form.currency === 'TWD' ? 1 : Number(form.rate)};
+  const advance = readAdvance();
+  if (advance) {
+    row.advance = advance;
+    if (!validAdvance(row)) return alert('請確認姓名沒有重複，代墊金額大於零，且加總不超過原單金額。');
+  }
   if (cents(row) < 1) return alert('換算金額須至少為 NT$0.01。');
   if (saveForm(expenseForm, 'expenses', row, editingExpense, '支出已儲存。')) {
     if (mode === 'daily') byId('month').value = row.date.slice(0, 7);

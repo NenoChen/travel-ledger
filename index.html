@@ -22,6 +22,7 @@
 <div class="top total"><div><p id="total-label">本月總支出</p><strong id="total">NT$0</strong><p id="count">0 筆支出</p></div><button id="new-expense" class="primary">＋ 記一筆</button></div>
 </section>
 <p id="status" role="status"></p>
+<section id="settlement-card" class="card settlement" hidden><h2>旅程代墊結算</h2><div id="settlement"></div></section>
 <div class="panels"><section class="card"><h2>分類小計</h2><div id="categories"></div></section><section class="card"><div class="top"><h2>支出明細</h2><select id="category-filter" aria-label="篩選支出分類"></select></div><div id="entries"></div></section></div>
 </main>
 <dialog id="expense-dialog"><form id="expense-form">
@@ -31,6 +32,16 @@
 <div class="fields"><label>金額<input type="number" name="amount" min="0.01" max="999999999" step="0.01" inputmode="decimal" required></label><label>幣別<select name="currency"></select></label></div>
 <label id="rate-label" hidden>每 1 單位外幣可換多少台幣<input type="number" name="rate" min="0.000001" max="100000" step="0.000001" inputmode="decimal" placeholder="手動輸入匯率"></label>
 <output id="estimate"></output>
+<fieldset id="advance-fields" hidden>
+<legend>旅行代墊</legend>
+<label>付款情況<select name="advanceMode"><option value="">沒有代墊</option><option value="receivable">我先付，同行者要還我</option><option value="payable">同行者先付，我要還對方</option></select></label>
+<div id="advance-details" hidden>
+<p id="advance-hint"></p>
+<datalist id="known-people"></datalist><div id="advance-rows"></div>
+<button id="add-person" type="button" class="quiet">＋ 新增同行者</button>
+<output id="personal-estimate"></output>
+</div>
+</fieldset>
 <label>備註<input name="note" maxlength="200" placeholder="選填"></label>
 <div class="actions"><button type="button" id="delete-expense" class="danger" hidden>刪除</button><button type="submit" class="primary">儲存支出</button></div>
 </form></dialog>
