@@ -188,7 +188,10 @@ function render() {
   }));
   if (!groups.length) byId('categories').append(el('p', '有支出後會顯示分類小計。', 'empty'));
   const filter = byId('category-filter').value;
-  const listed = rows.filter(e => !filter || (filter === 'topup' ? isTopup(e) : !isTopup(e) && e.category === filter)).sort((a, b) => b.date.localeCompare(a.date));
+  const dateDirection = byId('entry-sort').value === 'oldest' ? 1 : -1;
+  const listed = rows
+    .filter(e => !filter || (filter === 'topup' ? isTopup(e) : !isTopup(e) && e.category === filter))
+    .sort((a, b) => dateDirection * a.date.localeCompare(b.date));
   byId('entries').replaceChildren(...listed.map(expense => {
     const button = el('button', undefined, 'entry');
     const details = el('span');
@@ -511,6 +514,7 @@ byId('current-month').onclick = () => {
   render();
 };
 byId('category-filter').onchange = render;
+byId('entry-sort').onchange = render;
 options(byId('category-filter'), [['', '全部分類'], ...categories.map(value => [value, value]), ['topup', '交通卡儲值']]);
 options(field(expenseForm, 'category'), categories.map(value => [value, value]));
 for (const form of [expenseForm, tripForm]) options(field(form, 'currency'), currencies.map(value => [value, value]));

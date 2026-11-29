@@ -79,3 +79,5 @@ textarea{font:inherit;font-size:16px;width:100%;min-width:0;padding:.45rem;borde
 .wallet-summary dt,.wallet-summary small{color:#52675e;font-size:.875rem}
 .wallet-summary dd{margin:0;font-weight:700}
 @media(max-width:520px){.wallet-summary dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.entry-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.entry-controls select{width:100%;max-width:100%}
