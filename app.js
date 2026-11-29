@@ -164,6 +164,7 @@ function render() {
   byId('total-label').textContent = daily ? '所選月份總支出' : '我的旅程總支出';
   options(byId('trips'), data.trips.map(t => [t.id, t.title]), tripId);
   const rows = ledgerRows();
+  renderPaymentSummary(rows);
   const spending = rows.filter(row => !isTopup(row));
   renderWallets();
   const topups = rows.length - spending.length;
@@ -188,9 +189,11 @@ function render() {
   }));
   if (!groups.length) byId('categories').append(el('p', '有支出後會顯示分類小計。', 'empty'));
   const filter = byId('category-filter').value;
+  const methodFilter = byId('payment-filter').value;
   const dateDirection = byId('entry-sort').value === 'oldest' ? 1 : -1;
   const listed = rows
     .filter(e => !filter || (filter === 'topup' ? isTopup(e) : !isTopup(e) && e.category === filter))
+    .filter(e => methodFilter === 'all' || (e.payment ?? '') === methodFilter)
     .sort((a, b) => dateDirection * a.date.localeCompare(b.date));
   byId('entries').replaceChildren(...listed.map(expense => {
     const button = el('button', undefined, 'entry');
@@ -220,9 +223,28 @@ function render() {
     return button;
   }));
   if (!listed.length) {
-    const message = !daily && !trip ? '先新增一趟旅程，就可以開始記帳。' : filter ? '這個分類目前沒有支出。' : '目前沒有支出。按「記一筆」開始。';
+    const message = !daily && !trip ? '先新增一趟旅程，就可以開始記帳。' : (filter || methodFilter !== 'all') ? '目前沒有符合篩選條件的交易。' : '目前沒有支出。按「記一筆」開始。';
     byId('entries').append(el('p', message, 'empty'));
   }
+}
+function paymentTotals(rows) {
+  const totals = new Map([...payments.keys()].map(key => [key, {spending: 0, topups: 0}]));
+  for (const row of rows) {
+    const total = totals.get(row.payment ?? '');
+    if (isTopup(row)) total.topups += cents(row);
+    else total.spending += personalCents(row);
+  }
+  return totals;
+}
+function renderPaymentSummary(rows) {
+  const totals = paymentTotals(rows);
+  byId('payment-summary').replaceChildren(...[...totals].map(([key, {spending, topups}]) => {
+    const row = el('tr');
+    const label = el('th', key ? payments.get(key) : '未登記');
+    label.scope = 'row';
+    row.append(label, el('td', money(spending)), el('td', money(topups)));
+    return row;
+  }));
 }
 function renderSettlement(rows) {
   byId('settlement-card').hidden = rows === null;
@@ -515,6 +537,8 @@ byId('current-month').onclick = () => {
 };
 byId('category-filter').onchange = render;
 byId('entry-sort').onchange = render;
+byId('payment-filter').onchange = render;
+options(byId('payment-filter'), [['all', '全部方式'], ...[...payments].map(([key, label]) => [key, key ? label : '未登記'])]);
 options(byId('category-filter'), [['', '全部分類'], ...categories.map(value => [value, value]), ['topup', '交通卡儲值']]);
 options(field(expenseForm, 'category'), categories.map(value => [value, value]));
 for (const form of [expenseForm, tripForm]) options(field(form, 'currency'), currencies.map(value => [value, value]));

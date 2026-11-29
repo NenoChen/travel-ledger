@@ -29,10 +29,16 @@
 </section>
 <p id="status" role="status"></p>
 <section id="settlement-card" class="card settlement" hidden><h2>旅程代墊結算</h2><div id="settlement"></div></section>
+<section class="card settlement" aria-labelledby="payment-summary-title">
+<h2 id="payment-summary-title">付款方式小計</h2>
+<p class="empty">金額以台幣顯示。儲值另外列出，刷交通卡消費才計入支出。</p>
+<table class="payment-summary"><thead><tr><th scope="col">付款方式</th><th scope="col">我的支出</th><th scope="col">交通卡儲值</th></tr></thead><tbody id="payment-summary"></tbody></table>
+</section>
 <section class="card settlement" id="wallet-card"><div class="top"><h2>交通卡對帳</h2><button id="add-opening" type="button">設定期初餘額</button></div><p class="empty">依卡名與幣別跨帳本計算。期初餘額請填起算日當天交易前的卡內金額。</p><div id="wallets"></div></section>
 <div class="panels"><section class="card"><h2>花費分類圖表</h2><div id="categories"></div></section><section class="card"><h2>交易明細</h2>
 <div class="entry-controls">
 <label>分類<select id="category-filter"></select></label>
+<label>付款方式<select id="payment-filter"></select></label>
 <label>日期排序<select id="entry-sort">
 <option value="newest">最新優先</option>
 <option value="oldest">最早優先</option>
