@@ -86,4 +86,5 @@ textarea{font:inherit;font-size:16px;width:100%;min-width:0;padding:.45rem;borde
 .payment-summary th,.payment-summary td{padding:.45rem .2rem;border-bottom:1px solid var(--line);text-align:right;overflow-wrap:anywhere}
 .payment-summary th:first-child{text-align:left}
 .payment-summary thead th{color:#52675e;font-size:.875rem}
-@media(min-width:620px){.entry-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.budget-deficit{color:#a61b1b;font-weight:700}
+.budget-deficit small{display:block;font-size:.8rem}

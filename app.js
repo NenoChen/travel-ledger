@@ -92,6 +92,8 @@ function validate(input) {
         t.companions.some(name => !required(name, 40) || name !== name.trim()) ||
         new Set(t.companions).size !== t.companions.length)) throw Error();
     if (t.region !== undefined && !['domestic', 'international'].includes(t.region)) throw Error();
+    if (t.budgets !== undefined && (!t.budgets || typeof t.budgets !== 'object' || Array.isArray(t.budgets) ||
+        Object.entries(t.budgets).some(([key, value]) => !categories.includes(key) || !Number.isSafeInteger(value) || value < 0 || value > 99999999900))) throw Error();
     trips.add(t.id);
   }
   const ids = new Set();
@@ -166,6 +168,7 @@ function render() {
   const rows = ledgerRows();
   renderPaymentSummary(rows);
   const spending = rows.filter(row => !isTopup(row));
+  renderBudget(daily ? null : trip, spending);
   renderWallets();
   const topups = rows.length - spending.length;
   byId('export-csv').disabled = !rows.length;
@@ -188,11 +191,9 @@ function render() {
     return group;
   }));
   if (!groups.length) byId('categories').append(el('p', '有支出後會顯示分類小計。', 'empty'));
-  const filter = byId('category-filter').value;
   const methodFilter = byId('payment-filter').value;
   const dateDirection = byId('entry-sort').value === 'oldest' ? 1 : -1;
   const listed = rows
-    .filter(e => !filter || (filter === 'topup' ? isTopup(e) : !isTopup(e) && e.category === filter))
     .filter(e => methodFilter === 'all' || (e.payment ?? '') === methodFilter)
     .sort((a, b) => dateDirection * a.date.localeCompare(b.date));
   byId('entries').replaceChildren(...listed.map(expense => {
@@ -223,7 +224,7 @@ function render() {
     return button;
   }));
   if (!listed.length) {
-    const message = !daily && !trip ? '先新增一趟旅程，就可以開始記帳。' : (filter || methodFilter !== 'all') ? '目前沒有符合篩選條件的交易。' : '目前沒有支出。按「記一筆」開始。';
+    const message = !daily && !trip ? '先新增一趟旅程，就可以開始記帳。' : methodFilter !== 'all' ? '目前沒有符合篩選條件的交易。' : '目前沒有支出。按「記一筆」開始。';
     byId('entries').append(el('p', message, 'empty'));
   }
 }
@@ -246,6 +247,56 @@ function renderPaymentSummary(rows) {
     return row;
   }));
 }
+function budgetRows(trip, spending) {
+  return categories.map(category => {
+    const budget = trip.budgets?.[category];
+    const used = sum(spending.filter(row => row.category === category));
+    return {category, budget, used, remaining: budget === undefined ? undefined : budget - used};
+  });
+}
+function renderBudget(trip, spending) {
+  byId('budget-card').hidden = !trip;
+  if (!trip) return;
+  byId('budget-summary').replaceChildren(...budgetRows(trip, spending).map(({category, budget, used, remaining}) => {
+    const row = el('tr');
+    const label = el('th', category);
+    label.scope = 'row';
+    const balance = el('td', remaining === undefined ? '—' : money(remaining));
+    if (remaining < 0) {
+      balance.classList.add('budget-deficit');
+      balance.append(el('small', '赤字'));
+    }
+    row.append(label, el('td', budget === undefined ? '未設定' : money(budget)), el('td', money(used)), balance);
+    return row;
+  }));
+}
+const budgetForm = byId('budget-form');
+let budgetTripId;
+byId('edit-budget').onclick = () => {
+  const trip = activeTrip();
+  if (!trip) return;
+  budgetTripId = trip.id;
+  byId('budget-trip').textContent = trip.title;
+  byId('budget-fields').replaceChildren(...categories.map(category => {
+    const label = el('label', category);
+    const input = el('input');
+    Object.assign(input, {name: category, type: 'number', min: '0', max: '999999999', step: '0.01', inputMode: 'decimal'});
+    const value = trip.budgets?.[category];
+    input.value = value === undefined ? '' : String(value / 100);
+    label.append(input);
+    return label;
+  }));
+  byId('budget-dialog').showModal();
+};
+budgetForm.onsubmit = event => {
+  event.preventDefault();
+  const trip = data.trips.find(value => value.id === budgetTripId);
+  if (!trip) return alert('找不到此旅程。');
+  const budgets = Object.fromEntries([...new FormData(budgetForm)]
+    .filter(([, value]) => value !== '')
+    .map(([category, value]) => [category, Math.round(Number(value) * 100)]));
+  if (saveForm(budgetForm, 'trips', {...trip, budgets}, trip, '旅遊預算已更新。')) render();
+};
 function renderSettlement(rows) {
   byId('settlement-card').hidden = rows === null;
   if (rows === null) return;
@@ -332,8 +383,8 @@ const paymentField = field(expenseForm, 'payment');
 const walletField = field(expenseForm, 'wallet');
 function updateTransaction(payment = paymentField.value) {
   const topup = kindField.value === 'topup';
-  const methods = [...payments].filter(([key]) => !topup || (key && key !== 'wallet'));
-  options(paymentField, methods, methods.some(([key]) => key === payment) ? payment : topup ? 'credit' : '');
+  const methods = [['', '請選擇付款方式'], ...[...payments].filter(([key]) => key && (!topup || key !== 'wallet'))];
+  options(paymentField, methods, methods.some(([key]) => key === payment) ? payment : '');
   walletField.required = topup || paymentField.value === 'wallet';
   walletField.disabled = !walletField.required;
   byId('wallet-label').hidden = !walletField.required;
@@ -439,6 +490,7 @@ field(expenseForm, 'currency').onchange = () => {
 expenseForm.onsubmit = event => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(expenseForm));
+  if (!form.payment || !payments.has(form.payment)) return alert('請選擇付款方式。');
   const title = form.title.trim();
   if (form.wallet !== undefined) {
     form.wallet = form.wallet.trim();
@@ -457,7 +509,6 @@ expenseForm.onsubmit = event => {
   if (cents(row) < 1) return alert('換算金額須至少為 NT$0.01。');
   if (saveForm(expenseForm, 'expenses', row, editingExpense, '支出已儲存。')) {
     calendarMonth = row.date.slice(0, 7);
-    byId('category-filter').value = '';
     render();
   }
 };
@@ -490,11 +541,10 @@ tripForm.onsubmit = event => {
   if (form.start && form.end && form.start > form.end) return alert('回程日須在出發日當天或之後。');
   const companions = [...new Set(form.companions.split(/\r?\n/).map(name => name.trim()).filter(Boolean))];
   if (companions.some(name => name.length > 40)) return alert('同行者姓名每人最多 40 字。');
-  const row = {...form, title, companions, id: editingTrip?.id ?? crypto.randomUUID()};
+  const row = {...editingTrip, ...form, title, companions, id: editingTrip?.id ?? crypto.randomUUID()};
   if (saveForm(tripForm, 'trips', row, editingTrip, '旅程已儲存。')) {
     tripId = row.id;
     if (row.start || row.end) calendarMonth = (row.start || row.end).slice(0, 7);
-    byId('category-filter').value = '';
     render();
   }
 };
@@ -518,7 +568,6 @@ document.querySelectorAll('[data-close]').forEach(button => {
 for (const name of ['daily', 'travel']) {
   byId(name).onclick = () => {
     mode = name;
-    byId('category-filter').value = '';
     render();
   };
 }
@@ -526,7 +575,6 @@ byId('trips').onchange = event => {
   tripId = event.target.value;
   const trip = activeTrip();
   if (trip?.start || trip?.end) calendarMonth = (trip.start || trip.end).slice(0, 7);
-  byId('category-filter').value = '';
   render();
 };
 byId('prev-month').onclick = () => moveMonth(-1);
@@ -535,11 +583,9 @@ byId('current-month').onclick = () => {
   calendarMonth = today().slice(0, 7);
   render();
 };
-byId('category-filter').onchange = render;
 byId('entry-sort').onchange = render;
 byId('payment-filter').onchange = render;
 options(byId('payment-filter'), [['all', '全部方式'], ...[...payments].map(([key, label]) => [key, key ? label : '未登記'])]);
-options(byId('category-filter'), [['', '全部分類'], ...categories.map(value => [value, value]), ['topup', '交通卡儲值']]);
 options(field(expenseForm, 'category'), categories.map(value => [value, value]));
 for (const form of [expenseForm, tripForm]) options(field(form, 'currency'), currencies.map(value => [value, value]));
 function moveMonth(delta) {
@@ -592,7 +638,6 @@ function renderCalendar() {
       label.onclick = () => {
         mode = 'travel';
         tripId = trip.id;
-        byId('category-filter').value = '';
         render();
         openExpense(undefined, date);
       };
